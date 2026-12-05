@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hand Music ✨</title>
+
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #080b10;
+  color: white;
+  font-family: Arial;
+  text-align: center;
+  overflow: hidden;
+}
+h2 {
+  margin: 18px;
+  color: #b7ffdc;
+}
+#stage {
+  position: relative;
+  width: 100%;
+  max-width: 900px;
+  margin: auto;
+  overflow: hidden;
+  background: #101820;
+}
+video, canvas {
+  width: 100%;
+  display: block;
+  transform: scaleX(-1);
+}
+canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+button {
+  margin: 15px 5px;
+  padding: 14px 25px;
+  border: 0;
+  border-radius: 30px;
+  background: #19e69a;
+  color: #001b12;
+  font-size: 17px;
+  font-weight: bold;
+}
+p { color: #b7c9c2; }
+</style>
+</head>
+
+<body>
+<h2>✦ HAND MUSIC ✦</h2>
+<p>حرّكي أصابعك وصنعي موسيقاك</p>
+
+<div id="stage">
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+</div>
+
+<button id="start">تشغيل الكاميرا والصوت ✨</button>
+<p id="status">اضغطي تشغيل للبدء</p>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const status = document.getElementById("status");
+
+let audio;
+let lastSound = 0;
+let lastX = null;
+
+const connections = [
+ [0,1],[1,2],[2,3],[3,4],
+ [0,5],[5,6],[6,7],[7,8],
+ [5,9],[9,10],[10,11],[11,12],
+ [9,13],[13,14],[14,15],[15,16],
+ [13,17],[17,18],[18,19],[19,20],
+ [0,17]
+];
+
+function playSound(x) {
+ const now = Date.now();
+ if (now - lastSound < 130) return;
+ lastSound = now;
+
+ const osc = audio.createOscillator();
+ const gain = audio.createGain();
+
+ osc.type = "sine";
+ osc.frequency.value = 220 + x * 650;
+ gain.gain.setValueAtTime(0.12, audio.currentTime);
+ gain.gain.exponentialRampToValueAtTime(
+   0.001, audio.currentTime + 0.22
+ );
+
+ osc.connect(gain);
+ gain.connect(audio.destination);
+ osc.start();
+ osc.stop(audio.currentTime + 0.23);
+}
+
+function draw(results) {
+ canvas.width = video.videoWidth;
+ canvas.height = video.videoHeight;
+
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+
+ if (!results.multiHandLandmarks) return;
+
+ for (const hand of results.multiHandLandmarks) {
+   ctx.lineWidth = 4;
+   ctx.strokeStyle = "#29ff9c";
+   ctx.shadowColor = "#39ffad";
+   ctx.shadowBlur = 15;
+
+   for (const [a,b] of connections) {
+     ctx.beginPath();
+     ctx.moveTo(
+       hand[a].x * canvas.width,
+       hand[a].y * canvas.height
+     );
+     ctx.lineTo(
+       hand[b].x * canvas.width,
+       hand[b].y * canvas.height
+     );
+     ctx.stroke();
+   }
+
+   ctx.shadowBlur = 10;
+   for (const point of hand) {
+     ctx.beginPath();
+     ctx.arc(
+       point.x * canvas.width,
+       point.y * canvas.height,
+       5, 0, Math.PI * 2
+     );
+     ctx.fillStyle = "#ff354f";
+     ctx.fill();
+   }
+
+   const finger = hand[8];
+   const x = finger.x;
+
+   if (lastX === null || Math.abs(x-lastX) > 0.025) {
+     playSound(x);
+   }
+   lastX = x;
+ }
+}
+
+document.getElementById("start").onclick = async () => {
+ try {
+   audio = new (window.AudioContext || window.webkitAudioContext)();
+   await audio.resume();
+
+   const hands = new Hands({
+     locateFile: file =>
+       "https://cdn.jsdelivr.net/npm/@mediapipe/hands/" + file
+   });
+
+   hands.setOptions({
+     maxNumHands: 2,
+     modelComplexity: 1,
+     minDetectionConfidence: 0.6,
+     minTrackingConfidence: 0.6
+   });
+
+   hands.onResults(draw);
+
+   const camera = new Camera(video, {
+     onFrame: async () => {
+       await hands.send({image: video});
+     },
+     width: 1280,
+     height: 720
+   });
+
+   await camera.start();
+   status.textContent = "الكاميرا تعمل! حرّكي أصابعك 🎶";
+ } catch (e) {
+   status.textContent = "تعذّر التشغيل. تأكدي من السماح للكاميرا.";
+   console.error(e);
+ }
+};
+</script>
+</body>
+</html>
