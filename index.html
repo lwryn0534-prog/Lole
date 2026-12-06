@@ -2,48 +2,46 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>مترجم لغة الإشارة السعودية</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مترجم لغة الإشارة السعودية 💚</title>
 
 <style>
-* { box-sizing: border-box; }
-
 body {
-  margin: 0;
-  padding: 20px;
-  background: #101510;
-  color: white;
-  font-family: Arial, sans-serif;
-  text-align: center;
+  background:#101710;
+  color:white;
+  font-family:Arial;
+  text-align:center;
+  padding:15px;
 }
-
-h2 { color: #8affae; }
-
+h2 {color:#8affae}
 video {
-  width: 100%;
-  max-width: 550px;
-  border: 2px solid #70e99a;
-  border-radius: 16px;
-  transform: scaleX(-1);
+  width:100%;
+  max-width:550px;
+  border:2px solid #80e9a0;
+  border-radius:18px;
+  transform:scaleX(-1);
 }
-
 button {
-  background: #75d995;
-  color: #102016;
-  border: none;
-  padding: 14px 28px;
-  border-radius: 12px;
-  font-size: 18px;
-  margin: 15px;
+  background:#285d39;
+  color:white;
+  border:1px solid #80e9a0;
+  padding:12px;
+  margin:5px;
+  border-radius:10px;
+  font-size:16px;
 }
-
+button:disabled {opacity:.4}
 #result {
-  color: #8affae;
-  font-size: 28px;
-  margin: 20px;
+  font-size:28px;
+  color:#8affae;
+  margin:20px;
 }
-
-#status { color: #ddd; }
+#status {color:#ddd}
+.samples {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:5px;
+}
 </style>
 </head>
 
@@ -53,46 +51,109 @@ button {
 
 <video id="video" autoplay playsinline></video>
 
-<br>
+<p id="status">اضغطي لتشغيل الكاميرا</p>
 
 <button id="start">تشغيل الكاميرا</button>
 
-<p id="status">بانتظار تشغيل الكاميرا...</p>
+<h3>تدريب الإشارات</h3>
+<p>نفذي الإشارة الصحيحة أمام الكاميرا ثم اضغطي اسمها لتسجيل مثال.</p>
+
+<div class="samples" id="training"></div>
+
+<p id="count">عدد الأمثلة: 0</p>
+
+<button id="clear">مسح بيانات التدريب</button>
+
+<hr>
+
+<h3>الترجمة التلقائية</h3>
 
 <div id="result">بانتظار الإشارة...</div>
+
+<p id="prediction">لم يبدأ التعرف بعد</p>
 
 <script type="module">
 
 import {
-  GestureRecognizer,
+  HandLandmarker,
   FilesetResolver
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 
 const video = document.getElementById("video");
-const result = document.getElementById("result");
 const status = document.getElementById("status");
-const start = document.getElementById("start");
+const result = document.getElementById("result");
+const prediction = document.getElementById("prediction");
+const count = document.getElementById("count");
 
-let recognizer;
+const phrases = [
+  "السلام عليكم",
+  "وعليكم السلام",
+  "شكراً",
+  "نعم",
+  "لا",
+  "أحبك",
+  "كيف حالك؟",
+  "أنا بخير"
+];
+
+let landmarker;
+let latestFeature = null;
 let running = false;
-let lastGesture = "";
-let lastSpoken = 0;
-let lastSeen = 0;
+let lastLabel = "";
+let lastTime = 0;
+let stableLabel = "";
+let stableCount = 0;
 
-const phrases = {
-  "Open_Palm": "السلام عليكم",
-  "Closed_Fist": "لا",
-  "Thumb_Up": "نعم",
-  "Thumb_Down": "أنا بخير",
-  "Victory": "شكراً",
-  "Pointing_Up": "كيف حالك؟",
-  "ILoveYou": "أحبك"
+let samples = JSON.parse(
+  localStorage.getItem("saudi_sign_samples") || "[]"
+);
+
+const training = document.getElementById("training");
+
+phrases.forEach(phrase => {
+  const button = document.createElement("button");
+  button.textContent = phrase;
+
+  button.onclick = () => {
+    if (!latestFeature) {
+      status.textContent = "أظهري يدك أمام الكاميرا أولاً";
+      return;
+    }
+
+    samples.push({
+      label: phrase,
+      feature: latestFeature
+    });
+
+    saveSamples();
+
+    status.textContent =
+      "تم تسجيل مثال لإشارة: " + phrase;
+  };
+
+  training.appendChild(button);
+});
+
+function saveSamples() {
+  localStorage.setItem(
+    "saudi_sign_samples",
+    JSON.stringify(samples)
+  );
+
+  count.textContent =
+    "عدد الأمثلة: " + samples.length;
+}
+
+saveSamples();
+
+document.getElementById("clear").onclick = () => {
+  samples = [];
+  saveSamples();
+  result.textContent = "بانتظار الإشارة...";
+  status.textContent = "تم مسح بيانات التدريب";
 };
 
-start.addEventListener("click", async () => {
-
-  if (running) return;
-
+document.getElementById("start").onclick = async () => {
   try {
     status.textContent = "جاري تشغيل الكاميرا...";
 
@@ -104,18 +165,16 @@ start.addEventListener("click", async () => {
     video.srcObject = stream;
     await video.play();
 
-    status.textContent = "جاري تجهيز الذكاء الاصطناعي...";
-
     const vision = await FilesetResolver.forVisionTasks(
       "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
     );
 
-    recognizer = await GestureRecognizer.createFromOptions(
+    landmarker = await HandLandmarker.createFromOptions(
       vision,
       {
         baseOptions: {
           modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
+          "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
           delegate: "CPU"
         },
         runningMode: "VIDEO",
@@ -124,68 +183,159 @@ start.addEventListener("click", async () => {
     );
 
     running = true;
-    start.style.display = "none";
+    status.textContent =
+      "الكاميرا تعمل، أظهري يدك أمامها 💚";
 
-    status.textContent = "الكاميرا تعمل! أظهري إشارتك 💚";
+    document.getElementById("start").disabled = true;
 
     detect();
 
   } catch (error) {
-    status.textContent = "حدث خطأ: " + error.message;
+    status.textContent =
+      "تعذر التشغيل: " + error.message;
+  }
+};
+
+function makeFeature(points) {
+  const wrist = points[0];
+
+const scale = Math.hypot(
+    points[9].x - wrist.x,
+    points[9].y - wrist.y,
+    points[9].z - wrist.z
+  );
+
+  if (scale < 0.0001) return null;
+
+  const feature = [];
+
+  for (const point of points) {
+    feature.push(
+      (point.x - wrist.x) / scale,
+      (point.y - wrist.y) / scale,
+      (point.z - wrist.z) / scale
+    );
   }
 
-});
+  return feature;
+}
+
+function distance(a, b) {
+  let sum = 0;
+
+  for (let i = 0; i < a.length; i++) {
+    sum += (a[i] - b[i]) ** 2;
+  }
+
+  return Math.sqrt(sum / a.length);
+}
+
+function recognize(feature) {
+  if (samples.length < 3) return null;
+
+  const nearest = samples
+    .map(sample => ({
+      label: sample.label,
+      distance: distance(feature, sample.feature)
+    }))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 5);
+
+  if (!nearest.length) return null;
+
+  const votes = {};
+
+  nearest.forEach(item => {
+    votes[item.label] =
+      (votes[item.label] || 0) + 1;
+  });
+
+  const winner = Object.entries(votes)
+    .sort((a, b) => b[1] - a[1])[0];
+
+  if (!winner || winner[1] < 3) return null;
+
+  const matching = nearest.filter(
+    item => item.label === winner[0]
+  );
+
+  const average =
+    matching.reduce((sum, item) =>
+      sum + item.distance, 0
+    ) / matching.length;
+
+  if (average > 0.35) return null;
+
+  return winner[0];
+}
+
+function speak(phrase) {
+  speechSynthesis.cancel();
+
+  const utterance =
+    new SpeechSynthesisUtterance(phrase);
+
+  utterance.lang = "ar-SA";
+  utterance.rate = 0.9;
+
+  speechSynthesis.speak(utterance);
+}
 
 function detect() {
-
   if (!running) return;
 
-  if (video.readyState >= 2) {
+  const output = landmarker.detectForVideo(
+    video,
+    performance.now()
+  );
 
-    const now = performance.now();
+  if (output.landmarks.length > 0) {
 
-    const output = recognizer.recognizeForVideo(
-      video,
-      now
-    );
+    latestFeature = makeFeature(output.landmarks[0]);
 
-    if (
-      output.gestures.length > 0 &&
-      output.gestures[0].length > 0
-    ) {
+    if (latestFeature) {
+      const label = recognize(latestFeature);
 
-      const gesture = output.gestures[0][0].categoryName;
-      const confidence = output.gestures[0][0].score;
+      if (label) {
 
-      if (confidence >= 0.75 && phrases[gesture]) {
+        if (label === stableLabel) {
+          stableCount++;
+        } else {
+          stableLabel = label;
+          stableCount = 1;
+        }
 
-        lastSeen = Date.now();
+        prediction.textContent =
+          "الإشارة المتوقعة: " + label;
 
         if (
-          gesture !== lastGesture &&
-          Date.now() - lastSpoken > 1500
+          stableCount >= 8 &&
+          label !== lastLabel &&
+          Date.now() - lastTime > 1800
         ) {
+          result.textContent = label;
+          speak(label);
 
-          const phrase = phrases[gesture];
-
-          result.textContent = phrase;
-
-          speechSynthesis.cancel();
-
-          const speech = new SpeechSynthesisUtterance(phrase);
-          speech.lang = "ar-SA";
-          speech.rate = 0.9;
-
-          speechSynthesis.speak(speech);
-
-          lastGesture = gesture;
-          lastSpoken = Date.now();
+          lastLabel = label;
+          lastTime = Date.now();
+          stableCount = 0;
         }
+      } else {
+        stableLabel = "";
+        stableCount = 0;
+        prediction.textContent =
+          "جاري البحث عن الإشارة...";
       }
+    }
 
-    } else if (Date.now() - lastSeen > 1000) {
-
-      lastGesture = "";
+  } else {
+    latestFeature = null;
+    stableLabel = "";
+    stableCount = 0;
+    prediction.textContent =
+      "لم يتم العثور على يد";
+    if (Date.now() - lastTime > 1800) {
+      lastLabel = "";
     }
   }
 
@@ -193,6 +343,351 @@ function detect() {
 }
 
 </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مترجم لغة الإشارة السعودية 💚</title>
 
+<style>
+body {
+  background:#101710;
+  color:white;
+  font-family:Arial;
+  text-align:center;
+  padding:15px;
+}
+h2 {color:#8affae}
+video {
+  width:100%;
+  max-width:550px;
+  border:2px solid #80e9a0;
+  border-radius:18px;
+  transform:scaleX(-1);
+}
+button {
+  background:#285d39;
+  color:white;
+  border:1px solid #80e9a0;
+  padding:12px;
+  margin:5px;
+  border-radius:10px;
+  font-size:16px;
+}
+button:disabled {opacity:.4}
+#result {
+  font-size:28px;
+  color:#8affae;
+  margin:20px;
+}
+#status {color:#ddd}
+.samples {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:5px;
+}
+</style>
+</head>
+
+<body>
+
+<h2>💚 مترجم لغة الإشارة السعودية</h2>
+
+<video id="video" autoplay playsinline></video>
+
+<p id="status">اضغطي لتشغيل الكاميرا</p>
+
+<button id="start">تشغيل الكاميرا</button>
+
+<h3>تدريب الإشارات</h3>
+<p>نفذي الإشارة الصحيحة أمام الكاميرا ثم اضغطي اسمها لتسجيل مثال.</p>
+
+<div class="samples" id="training"></div>
+
+<p id="count">عدد الأمثلة: 0</p>
+
+<button id="clear">مسح بيانات التدريب</button>
+
+<hr>
+
+<h3>الترجمة التلقائية</h3>
+
+<div id="result">بانتظار الإشارة...</div>
+
+<p id="prediction">لم يبدأ التعرف بعد</p>
+
+<script type="module">
+
+import {
+  HandLandmarker,
+  FilesetResolver
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const video = document.getElementById("video");
+const status = document.getElementById("status");
+const result = document.getElementById("result");
+const prediction = document.getElementById("prediction");
+const count = document.getElementById("count");
+
+const phrases = [
+  "السلام عليكم",
+  "وعليكم السلام",
+  "شكراً",
+  "نعم",
+  "لا",
+  "أحبك",
+  "كيف حالك؟",
+  "أنا بخير"
+];
+
+let landmarker;
+let latestFeature = null;
+let running = false;
+let lastLabel = "";
+let lastTime = 0;
+let stableLabel = "";
+let stableCount = 0;
+
+let samples = JSON.parse(
+  localStorage.getItem("saudi_sign_samples") || "[]"
+);
+
+const training = document.getElementById("training");
+
+phrases.forEach(phrase => {
+  const button = document.createElement("button");
+  button.textContent = phrase;
+
+  button.onclick = () => {
+    if (!latestFeature) {
+      status.textContent = "أظهري يدك أمام الكاميرا أولاً";
+      return;
+    }
+
+    samples.push({
+      label: phrase,
+      feature: latestFeature
+    });
+
+    saveSamples();
+
+    status.textContent =
+      "تم تسجيل مثال لإشارة: " + phrase;
+  };
+
+  training.appendChild(button);
+});
+
+function saveSamples() {
+  localStorage.setItem(
+    "saudi_sign_samples",
+    JSON.stringify(samples)
+  );
+
+  count.textContent =
+    "عدد الأمثلة: " + samples.length;
+}
+
+saveSamples();
+
+document.getElementById("clear").onclick = () => {
+  samples = [];
+  saveSamples();
+  result.textContent = "بانتظار الإشارة...";
+  status.textContent = "تم مسح بيانات التدريب";
+};
+
+document.getElementById("start").onclick = async () => {
+  try {
+    status.textContent = "جاري تشغيل الكاميرا...";
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user" },
+      audio: false
+    });
+
+    video.srcObject = stream;
+    await video.play();
+
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+
+    landmarker = await HandLandmarker.createFromOptions(
+      vision,
+      {
+        baseOptions: {
+          modelAssetPath:
+          "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          delegate: "CPU"
+        },
+        runningMode: "VIDEO",
+        numHands: 1
+      }
+    );
+
+    running = true;
+    status.textContent =
+      "الكاميرا تعمل، أظهري يدك أمامها 💚";
+
+    document.getElementById("start").disabled = true;
+
+    detect();
+
+  } catch (error) {
+    status.textContent =
+      "تعذر التشغيل: " + error.message;
+  }
+};
+
+function makeFeature(points) {
+  const wrist = points[0];
+
+const scale = Math.hypot(
+    points[9].x - wrist.x,
+    points[9].y - wrist.y,
+    points[9].z - wrist.z
+  );
+
+  if (scale < 0.0001) return null;
+
+  const feature = [];
+
+  for (const point of points) {
+    feature.push(
+      (point.x - wrist.x) / scale,
+      (point.y - wrist.y) / scale,
+      (point.z - wrist.z) / scale
+    );
+  }
+
+  return feature;
+}
+
+function distance(a, b) {
+  let sum = 0;
+
+  for (let i = 0; i < a.length; i++) {
+    sum += (a[i] - b[i]) ** 2;
+  }
+
+  return Math.sqrt(sum / a.length);
+}
+
+function recognize(feature) {
+  if (samples.length < 3) return null;
+
+  const nearest = samples
+    .map(sample => ({
+      label: sample.label,
+      distance: distance(feature, sample.feature)
+    }))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 5);
+
+  if (!nearest.length) return null;
+
+  const votes = {};
+
+  nearest.forEach(item => {
+    votes[item.label] =
+      (votes[item.label] || 0) + 1;
+  });
+
+  const winner = Object.entries(votes)
+    .sort((a, b) => b[1] - a[1])[0];
+
+  if (!winner || winner[1] < 3) return null;
+
+  const matching = nearest.filter(
+    item => item.label === winner[0]
+  );
+
+  const average =
+    matching.reduce((sum, item) =>
+      sum + item.distance, 0
+    ) / matching.length;
+
+  if (average > 0.35) return null;
+
+  return winner[0];
+}
+
+function speak(phrase) {
+  speechSynthesis.cancel();
+
+  const utterance =
+    new SpeechSynthesisUtterance(phrase);
+
+  utterance.lang = "ar-SA";
+  utterance.rate = 0.9;
+
+  speechSynthesis.speak(utterance);
+}
+
+function detect() {
+  if (!running) return;
+
+  const output = landmarker.detectForVideo(
+    video,
+    performance.now()
+  );
+
+  if (output.landmarks.length > 0) {
+
+    latestFeature = makeFeature(output.landmarks[0]);
+
+    if (latestFeature) {
+      const label = recognize(latestFeature);
+
+      if (label) {
+
+        if (label === stableLabel) {
+          stableCount++;
+        } else {
+          stableLabel = label;
+          stableCount = 1;
+        }
+
+        prediction.textContent =
+          "الإشارة المتوقعة: " + label;
+
+        if (
+          stableCount >= 8 &&
+          label !== lastLabel &&
+          Date.now() - lastTime > 1800
+        ) {
+          result.textContent = label;
+          speak(label);
+
+          lastLabel = label;
+          lastTime = Date.now();
+          stableCount = 0;
+        }
+      } else {
+        stableLabel = "";
+        stableCount = 0;
+        prediction.textContent =
+          "جاري البحث عن الإشارة...";
+      }
+    }
+
+  } else {
+    latestFeature = null;
+    stableLabel = "";
+    stableCount = 0;
+    prediction.textContent =
+      "لم يتم العثور على يد";
+    if (Date.now() - lastTime > 1800) {
+      lastLabel = "";
+    }
+  }
+
+  requestAnimationFrame(detect);
+}
+
+</script>
 </body>
 </html>
