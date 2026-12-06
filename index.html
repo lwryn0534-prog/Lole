@@ -4,76 +4,48 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مترجم الإشارة السعودي 🇸🇦</title>
-
 <style>
 *{box-sizing:border-box}
 body{
- margin:0;
- background:#080d12;
- color:white;
- font-family:Arial,sans-serif;
- text-align:center;
- padding:18px;
+ margin:0;padding:18px;text-align:center;
+ background:#080d12;color:white;font-family:Arial,sans-serif
 }
-h1{color:#62ffc0;font-size:25px}
+h1{color:#62ffc0}
 .sub{color:#aebdb8}
 .stage{
- position:relative;
- max-width:650px;
- margin:20px auto;
- border:1px solid #245c49;
- border-radius:18px;
- overflow:hidden;
- background:#101b20;
+ position:relative;max-width:650px;margin:20px auto;
+ border:1px solid #245c49;border-radius:18px;
+ overflow:hidden;background:#101b20
 }
 video{width:100%;display:block;transform:scaleX(-1)}
 canvas{
  position:absolute;top:0;left:0;
- width:100%;height:100%;
- transform:scaleX(-1);
+ width:100%;height:100%;transform:scaleX(-1)
 }
 button{
- border:0;border-radius:13px;
- padding:13px 17px;
- font-size:16px;font-weight:bold;
- cursor:pointer;
+ border:0;border-radius:13px;padding:13px 17px;
+ font-size:16px;font-weight:bold;cursor:pointer
 }
-#start{
- background:#35e9a0;color:#06251a;
- margin:12px;
+#start,#repeat{
+ background:#35e9a0;color:#06251a;margin:12px
 }
 .phrases{
- display:grid;
- grid-template-columns:repeat(2,1fr);
- gap:10px;
- max-width:650px;
- margin:15px auto;
+ display:grid;grid-template-columns:repeat(2,1fr);
+ gap:10px;max-width:650px;margin:15px auto
 }
 .phrases button{
- background:#182923;
- color:#b8ffdc;
- border:1px solid #267b59;
+ background:#182923;color:#b8ffdc;
+ border:1px solid #267b59
 }
-.phrases button:active{background:#35e9a0;color:#06251a}
 #result{
- background:#13251e;
- border:1px solid #35e9a0;
- border-radius:16px;
- padding:20px;
- margin:18px auto;
- max-width:650px;
- min-height:90px;
- color:#65ffbd;
- font-size:23px;
-}
-#repeat{
- background:#35e9a0;color:#06251a;
+ background:#13251e;border:1px solid #35e9a0;
+ border-radius:16px;padding:20px;margin:18px auto;
+ max-width:650px;min-height:90px;
+ color:#65ffbd;font-size:23px
 }
 #status{color:#b5c6c0;font-size:14px}
-footer{color:#687b74;font-size:12px;margin-top:25px}
 </style>
 </head>
-
 <body>
 
 <h1>🇸🇦 مترجم لغة الإشارة</h1>
@@ -87,8 +59,7 @@ footer{color:#687b74;font-size:12px;margin-top:25px}
 <button id="start">تشغيل الكاميرا ✨</button>
 <p id="status">الكاميرا متوقفة</p>
 
-<h3>اختاري العبارة</h3>
-
+<h3>العبارات</h3>
 <div class="phrases">
  <button data-text="السلام عليكم">السلام عليكم</button>
  <button data-text="وعليكم السلام">وعليكم السلام</button>
@@ -101,12 +72,7 @@ footer{color:#687b74;font-size:12px;margin-top:25px}
 </div>
 
 <div id="result">ستظهر العبارة هنا 💚</div>
-
 <button id="repeat">🔊 إعادة نطق العبارة</button>
-
-<footer>
-مشروع تعليمي تجريبي لترجمة لغة الإشارة السعودية
-</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
@@ -118,39 +84,12 @@ const ctx=canvas.getContext("2d");
 const status=document.getElementById("status");
 const result=document.getElementById("result");
 
-let currentText="";
 let camera=null;
-
-function speak(text){
- if(!text)return;
-
- speechSynthesis.cancel();
-
- const msg=new SpeechSynthesisUtterance(text);
- msg.lang="ar-SA";
- msg.rate=0.9;
- msg.pitch=1;
-
- const voices=speechSynthesis.getVoices();
- const arabic=voices.find(v=>v.lang==="ar-SA")
- || voices.find(v=>v.lang.startsWith("ar"));
-
- if(arabic)msg.voice=arabic;
-
- speechSynthesis.speak(msg);
-}
-
-document.querySelectorAll("[data-text]").forEach(btn=>{
- btn.addEventListener("click",()=>{
-   currentText=btn.dataset.text;
-   result.textContent=currentText;
-   speak(currentText);
- });
-});
-
-document.getElementById("repeat").onclick=()=>{
- speak(currentText);
-};
+let currentText="";
+let gestureStage=0;
+let stableFrames=0;
+let lastSpoken=0;
+let lastHandTime=0;
 
 const links=[
  [0,1],[1,2],[2,3],[3,4],
@@ -161,84 +100,173 @@ const links=[
  [0,17]
 ];
 
+function speak(text){
+ if(!text)return;
+ speechSynthesis.cancel();
+ const msg=new SpeechSynthesisUtterance(text);
+ msg.lang="ar-SA";
+ msg.rate=0.9;
+ speechSynthesis.speak(msg);
+}
+
+function saySalam(){
+ const now=Date.now();
+ if(now-lastSpoken<4000)return;
+
+ currentText="السلام عليكم";
+ result.textContent=currentText;
+ speak(currentText);
+ lastSpoken=now;
+ gestureStage=0;
+ stableFrames=0;
+ status.textContent="تم رصد تسلسل الحركة تجريبيًا 💚";
+}
+
+document.querySelectorAll("[data-text]").forEach(btn=>{
+ btn.onclick=()=>{
+  currentText=btn.dataset.text;
+  result.textContent=currentText;
+  speak(currentText);
+ };
+});
+
+document.getElementById("repeat").onclick=()=>{
+ speak(currentText);
+};
+
+// فحص تقريبي لانغلاق الأصابع
+function isFist(hand){
+ const palm=hand[9];
+ const tips=[8,12,16,20];
+ let closed=0;
+
+ for(const i of tips){
+  const d=Math.hypot(
+   hand[i].x-palm.x,
+   hand[i].y-palm.y
+  );
+  if(d<0.19)closed++;
+ }
+ return closed>=3;
+}
+
+function checkGesture(hand){
+ const now=Date.now();
+ const wrist=hand[0];
+
+ // المرحلة الأولى: اليد قرب أعلى الصورة (منطقة الجبهة)
+ const nearForehead=wrist.y<0.43;
+
+ // المرحلة الثانية: قبضة أمام منطقة الصدر
+ const atChest=wrist.y>0.48 && wrist.y<0.82;
+ const fist=isFist(hand);if(gestureStage===0){
+  if(nearForehead){
+   stableFrames++;
+   if(stableFrames>=5){
+    gestureStage=1;
+    lastHandTime=now;
+    stableFrames=0;
+    status.textContent="تم رصد المرحلة الأولى، أكملي الحركة...";
+   }
+  }else{
+   stableFrames=0;
+  }
+ }else if(gestureStage===1){
+  if(now-lastHandTime>350 && atChest && fist){
+   stableFrames++;
+   if(stableFrames>=5){
+    saySalam();
+   }
+  }else{
+   stableFrames=0;
+  }
+
+  if(now-lastHandTime>5000){
+   gestureStage=0;
+   stableFrames=0;
+   status.textContent="حاولي أداء الإشارة مرة أخرى";
+  }
+ }
+}
+
 function draw(results){
  if(!video.videoWidth)return;
 
  canvas.width=video.videoWidth;
  canvas.height=video.videoHeight;
-
  ctx.clearRect(0,0,canvas.width,canvas.height);
 
  if(!results.multiHandLandmarks)return;
 
  for(const hand of results.multiHandLandmarks){
+  checkGesture(hand);
 
-   ctx.lineWidth=4;
-   ctx.strokeStyle="#35ff9e";
-   ctx.shadowColor="#35ff9e";
-   ctx.shadowBlur=12;for(const [a,b] of links){
-     ctx.beginPath();
-     ctx.moveTo(
-       hand[a].x*canvas.width,
-       hand[a].y*canvas.height
-     );
-     ctx.lineTo(
-       hand[b].x*canvas.width,
-       hand[b].y*canvas.height
-     );
-     ctx.stroke();
-   }
+  ctx.lineWidth=4;
+  ctx.strokeStyle="#35ff9e";
+  ctx.shadowColor="#35ff9e";
+  ctx.shadowBlur=12;
 
-   ctx.shadowBlur=8;
+  for(const [a,b] of links){
+   ctx.beginPath();
+   ctx.moveTo(
+    hand[a].x*canvas.width,
+    hand[a].y*canvas.height
+   );
+   ctx.lineTo(
+    hand[b].x*canvas.width,
+    hand[b].y*canvas.height
+   );
+   ctx.stroke();
+  }
 
-   for(const p of hand){
-     ctx.beginPath();
-     ctx.arc(
-       p.x*canvas.width,
-       p.y*canvas.height,
-       5,0,Math.PI*2
-     );
-     ctx.fillStyle="#ff405c";
-     ctx.fill();
-   }
+  ctx.shadowBlur=8;
+  for(const p of hand){
+   ctx.beginPath();
+   ctx.arc(
+    p.x*canvas.width,
+    p.y*canvas.height,
+    5,0,Math.PI*2
+   );
+   ctx.fillStyle="#ff405c";
+   ctx.fill();
+  }
  }
 }
 
 document.getElementById("start").onclick=async()=>{
  try{
-   status.textContent="جارٍ تشغيل الكاميرا...";
+  status.textContent="جارٍ تشغيل الكاميرا...";
 
-   const hands=new Hands({
-     locateFile:file=>
-       "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+file
-   });
+  const hands=new Hands({
+   locateFile:file=>
+    "https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+file
+  });
 
-   hands.setOptions({
-     maxNumHands:2,
-     modelComplexity:1,
-     minDetectionConfidence:0.65,
-     minTrackingConfidence:0.65
-   });
+  hands.setOptions({
+   maxNumHands:1,
+   modelComplexity:1,
+   minDetectionConfidence:0.65,
+   minTrackingConfidence:0.65
+  });
 
-   hands.onResults(draw);
+  hands.onResults(draw);
 
-   camera=new Camera(video,{
-     onFrame:async()=>{
-       await hands.send({image:video});
-     },
-     width:1280,
-     height:720
-   });
+  camera=new Camera(video,{
+   onFrame:async()=>{
+    await hands.send({image:video});
+   },
+   width:1280,
+   height:720
+  });
 
-   await camera.start();
-   status.textContent="الكاميرا تعمل! ارفعي يديك أمامها 💚";
+  await camera.start();
+  status.textContent="الكاميرا تعمل! جربي تسلسل الإشارة 💚";
 
  }catch(error){
-   status.textContent="تعذر تشغيل الكاميرا. تحققي من إذن الكاميرا.";
-   console.error(error);
+  status.textContent="تعذر تشغيل الكاميرا. تحققي من الإذن.";
+  console.error(error);
  }
 };
 </script>
-
 </body>
 </html>
