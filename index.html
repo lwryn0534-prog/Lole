@@ -2,46 +2,54 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>مترجم لغة الإشارة</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مترجم لغة الإشارة السعودية</title>
 
 <style>
+* { box-sizing: border-box; }
+
 body {
+  margin: 0;
+  padding: 20px;
   background: #101510;
   color: white;
-  font-family: Arial;
+  font-family: Arial, sans-serif;
   text-align: center;
-  padding: 20px;
 }
+
 h2 { color: #8affae; }
+
 video {
   width: 100%;
   max-width: 550px;
   border: 2px solid #70e99a;
-  border-radius: 15px;
+  border-radius: 16px;
   transform: scaleX(-1);
 }
+
 button {
   background: #75d995;
   color: #102016;
   border: none;
-  padding: 15px 30px;
+  padding: 14px 28px;
   border-radius: 12px;
   font-size: 18px;
   margin: 15px;
 }
+
 #result {
-  font-size: 27px;
   color: #8affae;
+  font-size: 28px;
   margin: 20px;
 }
-#status { color: #ccc; }
+
+#status { color: #ddd; }
 </style>
 </head>
 
 <body>
 
-<h2>مترجم لغة الإشارة السعودية 💚</h2>
+<h2>💚 مترجم لغة الإشارة السعودية</h2>
 
 <video id="video" autoplay playsinline></video>
 
@@ -49,7 +57,7 @@ button {
 
 <button id="start">تشغيل الكاميرا</button>
 
-<p id="status">اضغطي لتشغيل الكاميرا</p>
+<p id="status">بانتظار تشغيل الكاميرا...</p>
 
 <div id="result">بانتظار الإشارة...</div>
 
@@ -66,6 +74,7 @@ const status = document.getElementById("status");
 const start = document.getElementById("start");
 
 let recognizer;
+let running = false;
 let lastGesture = "";
 let lastSpoken = 0;
 let lastSeen = 0;
@@ -81,6 +90,9 @@ const phrases = {
 };
 
 start.addEventListener("click", async () => {
+
+  if (running) return;
+
   try {
     status.textContent = "جاري تشغيل الكاميرا...";
 
@@ -90,6 +102,9 @@ start.addEventListener("click", async () => {
     });
 
     video.srcObject = stream;
+    await video.play();
+
+    status.textContent = "جاري تجهيز الذكاء الاصطناعي...";
 
     const vision = await FilesetResolver.forVisionTasks(
       "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
@@ -101,41 +116,55 @@ start.addEventListener("click", async () => {
         baseOptions: {
           modelAssetPath:
           "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
-          delegate: "GPU"
+          delegate: "CPU"
         },
         runningMode: "VIDEO",
         numHands: 1
       }
     );
 
-    status.textContent = "الكاميرا تعمل! ابدئي بالإشارة 💚";
+    running = true;
     start.style.display = "none";
 
-    video.addEventListener("loadeddata", detect);
+    status.textContent = "الكاميرا تعمل! أظهري إشارتك 💚";
+
+    detect();
 
   } catch (error) {
-    status.textContent = "تعذر تشغيل الكاميرا: " + error.message;
+    status.textContent = "حدث خطأ: " + error.message;
   }
+
 });
 
 function detect() {
-  if (recognizer && video.readyState >= 2) {
+
+  if (!running) return;
+
+  if (video.readyState >= 2) {
 
     const now = performance.now();
-    const output = recognizer.recognizeForVideo(video, now);
 
-    if (output.gestures.length > 0 &&
-        output.gestures[0].length > 0) {
+    const output = recognizer.recognizeForVideo(
+      video,
+      now
+    );
+
+    if (
+      output.gestures.length > 0 &&
+      output.gestures[0].length > 0
+    ) {
 
       const gesture = output.gestures[0][0].categoryName;
       const confidence = output.gestures[0][0].score;
 
-      if (confidence > 0.75 && phrases[gesture]) {
+      if (confidence >= 0.75 && phrases[gesture]) {
 
         lastSeen = Date.now();
 
-        if (gesture !== lastGesture &&
-            Date.now() - lastSpoken > 1200) {
+        if (
+          gesture !== lastGesture &&
+          Date.now() - lastSpoken > 1500
+        ) {
 
           const phrase = phrases[gesture];
 
@@ -154,7 +183,8 @@ function detect() {
         }
       }
 
-    } else if (Date.now() - lastSeen > 900) {
+    } else if (Date.now() - lastSeen > 1000) {
+
       lastGesture = "";
     }
   }
@@ -163,5 +193,6 @@ function detect() {
 }
 
 </script>
+
 </body>
 </html>
